@@ -17,12 +17,16 @@ app.post("/api/stripe/webhook", express.raw({ type: "application/json" }), async
       ? stripe.webhooks.constructEvent(req.body, req.headers["stripe-signature"], process.env.STRIPE_WEBHOOK_SECRET)
       : JSON.parse(req.body.toString());
   } catch (err) { return res.status(400).send(`Webhook error: ${err.message}`); }
+  if(dbReady)await dbReady;
   if (event.type === "checkout.session.completed") {
     try { await activatePlanFromSession(event.data.object); } catch (e) { console.error("Plan activation failed:", e.message); }
   }
   res.json({ received: true });
 });
 app.use(express.json());
+// Vercel: prothom request-e DB connect sesh na hole route pawa jabe na, tai opekkha
+let dbReady=null;
+app.use(async(req,res,next)=>{try{if(dbReady)await dbReady;next()}catch(e){res.status(503).json({success:false,message:"Database connection failed"})}});
 
 // ---- Email (nodemailer) ----
 // SMTP env na thakle crash korbe na, sudhu console e log korbe.
@@ -219,6 +223,6 @@ async function connectToMongoDB(){
     res.json({activeJobs,companies,seekers,recruiters,totalJobs,totalUsers:seekers+recruiters,revenue,jobsByCategory});});
   console.log("You successfully connected to MongoDB!");
 }
-async function startServer(){try{await connectToMongoDB()}catch(err){console.error("MongoDB connection failed:",err)}
-  app.listen(port,()=>console.log(`HireLoop server listening on port ${port}`));}
-startServer();
+dbReady=connectToMongoDB().catch(err=>{console.error("MongoDB connection failed:",err);throw err});
+if(require.main===module){dbReady.catch(()=>{}).finally(()=>app.listen(port,()=>console.log(`HireLoop server listening on port ${port}`)));}
+module.exports=app;
